@@ -1,0 +1,78 @@
+// ภารกิจในพระราชวังกรุงศรีอยุธยา: หาร่องรอย สะกดรอยไส้ศึก จับกุมกลางคืน และประลองหน้าโรงช้าง
+import * as T from 'three';
+import { arm } from './humans.js';
+import { human, animate } from './actors.js';
+import { collide } from './world.js';
+import { QUESTS } from './data.js';
+import * as S from './state.js';
+let C, clues = [], marks = {}, trk = null, raid = null, spar = null, bar = null, veil = null, gone = []; export const init = c => { C = c; C.court = goal; C.foe = foe; C.gone = (f, t) => gone.push([f, t]); C.bar = ui; };
+const CLUE = [['c_hook', -64.2, 44, 2.1, 'ขอปีนกำแพง', 'เชือกยังแห้ง ฝนเพิ่งหยุดเมื่อคืนก่อน มีคนปีนเข้ามาไม่เกินคืนเดียว'], ['c_dagger', 22.6, 52.2, .7, 'กริชห่อผ้าดำ', 'ใบกริชคดแบบแดนใต้ แต่ผ้าที่ห่อทอในโรงทอของวังนี่เอง'], ['c_letter', 31.2, -35, .5, 'ใบลานลับ', 'จารไว้ว่า “เดือนตก หลังวิหาร คนหาบหญ้าจะนำทาง” ครั่งแดงเป็นตราของคนในวัง']];
+const WAIT = [-16.5, 44.5], NIGHT = [-30, -50], R = 8, PATH = [[-7, 35.5], [-1, 34], [1.4, 24], [-1.2, 13], [0, 5], [0, -5], [-4, -10], [-14, -10.6], [-25.5, -14.5], [-30, -22], [-29, -36], [-30.5, -52]];
+const RONIN = [['ronin1', 'ไดสุเกะ โรนินพเนจร', 26, .055], ['ronin2', 'โกโร่ ดาบสองเล่ม', 34, .065], ['ronin3', 'อาจารย์คันเบ', 50, .085]], FANS = ['jronin', 'jsailor', 'jgun', 'jwoman2', 'jmerch', 'jronin2', 'jsailor2', 'jwoman', 'jgun', 'jronin'];
+const SPAR = [['spar1', 'หมื่นไกรพลทวน', 24, .055], ['spar2', 'ขุนเพชรดาบซ้าย', 32, .065], ['spar3', 'หลวงพิชัยอาวุธ', 48, .085]];
+const Q = id => QUESTS.find(q => q.id === id), on = id => C.ps?.quests[id] && !S.ready(C.ps, Q(id)), inPalace = () => C.W?.id === 'grand', JP = () => C.W?.id === 'japan', RING = () => JP() ? [1, 6] : [-23, 36], SQ = () => JP() ? 'q56' : 'q53', LIST = () => JP() ? RONIN : SPAR, D = (x, z) => Math.hypot(x - C.pos.x, z - C.pos.z), dark = () => { const h = C.ps.tod ?? 8; return h >= 19 || h < 4.5; };
+const mark = (x, z, up, col = '#ffd24a') => { const m = new T.Mesh(new T.OctahedronGeometry(.17).scale(1, 1.5, 1), new T.MeshBasicMaterial({ color: col, transparent: true, opacity: .92, fog: false })); m.position.set(x, C.W.height(x, z) + up, z); m.userData.y = m.position.y; m.visible = false; C.scene.add(m); return m; };
+const wipe = o => { o.removeFromParent(); o.traverse(q => { if (q.isMesh) { q.geometry.dispose(); q.skeleton?.dispose?.(); } }); };
+function step1(id, what, n = 1) { for (let i = 0; i < n; i++) S.progress(C.ps, 'gather', what); if (S.ready(C.ps, Q(id))) C.finish(Q(id)); S.save(C.ps); C.hud(); }
+export function zone(id) {
+  for (const c of clues) { wipe(c.o); wipe(c.m); } for (const k in marks) wipe(marks[k]); clues = []; marks = {}; endTrail(); raid = null; if (spar) { spar.foe = null; endSpar(); } gone = []; if (id === 'japan') { marks.ring = mark(...RING(), 2.4); return; } if (id !== 'grand') return;
+  CLUE.forEach(([n, x, z, a], i) => { const o = arm(n) || new T.Mesh(new T.BoxGeometry(.3, .1, .3)); o.position.set(x, C.W.height(x, z) + (i === 1 ? .055 : .015), z); o.rotation.y = a; o.scale.setScalar(1.35); o.visible = false; C.scene.add(o); clues.push({ i, o, x, z, m: mark(x, z, 1.5) }); });
+  marks.wait = mark(...WAIT, 2.1, '#8fb8ff'); marks.raid = mark(...NIGHT, 2.3, '#ff7a4a'); marks.ring = mark(...RING(), 2.4);
+}
+export function goal(q) { if (q.id === 'q50') { const f = C.ps.quests.q50.f || [], L = clues.filter(c => !f.includes(c.i)).sort((a, b) => D(a.x, a.z) - D(b.x, b.z)); return L[0] || null; } if (q.id === 'q51') return trk ? { x: trk.x, z: trk.z } : { x: WAIT[0], z: WAIT[1] }; if (q.id === 'q52') { const f = raid?.L.find(e => !e.dead); return f ? { x: f.x, z: f.z } : { x: NIGHT[0], z: NIGHT[1] }; } return { x: RING()[0], z: RING()[1] }; }
+export function near(bd) {
+  if (!inPalace() && !JP() || trk || spar || raid) return null; const A = (k, x, z, hint, r = 2.4) => { const d = D(x, z); return d < Math.min(bd, r) ? { job: { k: 'court', a: k }, hint, d } : null; };
+  if (JP()) return on('q56') && A('spar', ...RING(), `เริ่มประลองกับ${LIST()[C.ps.quests.q56.c][1]}`, 3) || null; if (on('q50')) for (const c of clues) if (!(C.ps.quests.q50.f || []).includes(c.i)) { const h = A(c, c.x, c.z, 'ตรวจดูร่องรอย'); if (h) return h; }
+  return on('q51') && A('trail', ...WAIT, dark() ? 'ซุ่มดู' : 'ซุ่มรอถึงค่ำ') || on('q52') && A('raid', ...NIGHT, dark() ? 'เข้าจับกุม' : 'ซุ่มรอถึงค่ำแล้วเข้าจับกุม', 3) || on('q53') && A('spar', ...RING(), `เริ่มประลองกับ${SPAR[C.ps.quests.q53.c][1]}`, 3);
+}
+// มืดจอแล้วเลื่อนเวลาไปค่ำ
+function nightfall(f) { if (dark()) return f(); veil ||= Object.assign(document.createElement('div'), { style: 'position:fixed;inset:0;background:#05060c;opacity:0;transition:opacity .7s;pointer-events:none;z-index:30' }); document.body.append(veil); void veil.offsetWidth; veil.style.opacity = 1; const go = C.ps; C.guard(2.5); C.after(.8, () => { if (C.ps !== go || !inPalace()) return void (veil.style.opacity = 0); C.ps.tod = 19.8; C.sky(); f(); veil.style.opacity = 0; }); }
+export function use(j) {
+  const k = j.a; if (k.o) { const p = C.ps.quests.q50, c = CLUE[k.i]; (p.f ||= []).push(k.i); C.sparks(k.x, k.o.position.y + .4, k.z, '#ffe08a', 16, 3); C.Snd.sfx('coin'); C.banner(c[4], c[5]); C.log(c[5]); const n = p.c + 1; if (n >= 3) C.after(2.6, () => step1('q50', 'ร่องรอย')); else step1('q50', 'ร่องรอย'); return; }
+  if (C.ps.mount) return C.log('ลงจากหลังสัตว์พาหนะก่อน กด G'); if (k === 'trail') nightfall(startTrail); else if (k === 'raid') nightfall(startRaid); else startSpar();
+}
+// ---------- สะกดรอย ----------
+function ui(show, t = 0, msg = '') { if (!bar) { bar = document.createElement('div'); bar.id = 'sus'; bar.style = 'position:absolute;left:50%;top:15%;transform:translateX(-50%);width:min(330px,60vw);text-align:center;font-size:15px;color:#ffe6c8;text-shadow:0 1px 4px #000;pointer-events:none'; bar.innerHTML = '<span></span><div style="height:9px;margin-top:5px;border-radius:5px;background:#1a0a08c0;overflow:hidden;box-shadow:0 0 0 1px #d9a53e"><i style="display:block;height:100%;width:100%;transform-origin:left"></i></div>'; document.querySelector('#hud').append(bar); } bar.hidden = !show; if (!show) return; bar.firstChild.textContent = msg; const i = bar.querySelector('i'); i.style.transform = `scaleX(${Math.min(1, t)})`; i.style.background = t > .6 ? '#e2452e' : t > .25 ? '#f0a23c' : '#7fae6a'; }
+function startTrail() { endTrail(); const o = human({ look: 'grass', seed: .37 }), [x, z] = PATH[0]; C.scene.add(o); trk = { o, x, z, i: 1, st: { t: 0, mv: 0, ph: 0, atk: -1, wep: '' }, yaw: 2.4, sus: 0, far: 0, wait: 2.6, look: 9, turn: 0, px: C.pos.x, pz: C.pos.z }; o.position.set(x, C.W.height(x, z), z); C.banner('สะกดรอย', 'เว้นระยะ 8 ถึง 25 เมตร เขาเหลียวหลังเมื่อไรให้หยุดนิ่ง'); }
+function endTrail() { if (trk) wipe(trk.o); trk = null; if (bar) ui(false); }
+const inside = (s, x, z) => { const dx = x - s.x, dz = z - s.z; return s.r !== undefined ? s.r > .6 && Math.hypot(dx, dz) < s.r : Math.max(s.w, s.d) > .8 && Math.abs(dx * s.c - dz * s.s) < s.w && Math.abs(dx * s.s + dz * s.c) < s.d; };
+const blocked = (x, z) => { const dx = C.pos.x - x, dz = C.pos.z - z, L = C.W.solids.filter(s => Math.hypot(s.x - x, s.z - z) < 60); for (let i = 1; i < 16; i++) if (L.some(s => inside(s, x + dx * i / 16, z + dz * i / 16))) return true; return false; };
+function trail(dt) {
+  const k = trk; if (!on('q51')) return endTrail(); const q = k.st, d = D(k.x, k.z), sp = Math.hypot(C.pos.x - k.px, C.pos.z - k.pz) / Math.max(dt, 1e-3); k.px = C.pos.x; k.pz = C.pos.z; q.t += dt; let v = 0, ty = k.yaw, up = -14, msg = d > 25 ? 'ไกลไปแล้ว ตามให้ทัน' : 'ตามไปเงียบๆ';
+  if (k.wait > 0) k.wait -= dt; else if (k.turn > 0) { k.turn -= dt; ty = Math.atan2(C.pos.x - k.x, C.pos.z - k.z); msg = 'เขาเหลียวหลัง หยุดนิ่ง'; if (k.turn < 1.9 && d < 26) { const see = !blocked(k.x, k.z); up = !see ? -14 : sp > .5 ? 62 : d < 8 ? 26 : 4; if (!see) msg = 'กำแพงบังอยู่ เขามองไม่เห็น'; } }
+  else { const [x, z] = PATH[k.i], dx = x - k.x, dz = z - k.z; if (Math.hypot(dx, dz) < .7) { if (++k.i >= PATH.length) return met(); } ty = Math.atan2(dx, dz); v = 2.25; k.look -= dt; if (k.look < 0) { k.look = 7 + Math.random() * 5; k.turn = 2.7; C.Snd.sfx('ui'); } }
+  if (d < 6 && q.t > 3) { up = Math.max(up, 48); msg = 'ใกล้เกินไป ถอยออกมา'; } if (C.ps.mount) { up = Math.max(up, 40); msg = 'เสียงฝีเท้าดังเกินไป ลงเดินก่อน'; } if (C.fighting) up = 70;
+  let dy = ty - k.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); k.yaw += dy * Math.min(1, dt * 5); if (v) { const e = { x: k.x + Math.sin(k.yaw) * v * dt, z: k.z + Math.cos(k.yaw) * v * dt }; collide(C.W, e, .38); k.x = e.x; k.z = e.z; }
+  q.mv = v / 3.6; q.ph += dt * v * 2.05; k.o.position.set(k.x, C.W.height(k.x, k.z), k.z); k.o.rotation.y = k.yaw; if (d < 60) animate(k.o, q, dt); k.sus = Math.max(0, k.sus + up * dt); k.far = d > 32 ? k.far + dt : 0; ui(true, k.sus / 100, `${msg}  (${Math.round(d)} ม.)`);
+  if (k.sus >= 100 || k.far > 5 || C.dead) { const lost = k.sus < 100; C.puff(k.x, k.o.position.y + .8, k.z); C.Snd.sfx('deny'); endTrail(); C.banner(lost ? 'คลาดกันแล้ว' : 'เขารู้ตัวแล้ว', 'กลับไปซุ่มที่จุดเดิมแล้วเริ่มตามใหม่ได้'); }
+}
+function met() { endTrail(); C.Story.tell([['หลังวิหาร', 'คนหาบหญ้าวางหาบลง ชายในชุดขุนนางก้าวออกจากเงาเสา เจ้าจำตราที่เข็มขัดเขาได้'], ['ขุนเทพโกศล', '“อีกสามคืนประตูตะวันตกจะไม่ลงกลอน บอกนายเจ้าให้เตรียมเรือไว้” เขาพูดเบาเหมือนสั่งงานตามปกติ'], ['คนของกรมวัง', 'คนที่ถือกุญแจวังมาสิบปีกำลังขายมันทิ้ง พระยาธรรมาต้องรู้เรื่องนี้ก่อนฟ้าสาง']], () => step1('q51', 'ที่นัดพบ')); }
+// ---------- จับกุม ----------
+// กำลังของคู่ต่อสู้อิงจากผู้เล่น: hits = จำนวนครั้งที่ต้องตีโดน, bite = เลือดที่เสียต่อครั้ง
+function foe(k, c, rad, hits, bite, name) { const f = C.spawnFoe(k, c, rad), s = S.stats(C.ps); f.d = { ...f.d, name: name || f.d.name, tier: s.rank, hp: Math.round(s.atk * hits * Math.max(.4, Math.min(1.25, .55 / s.wep.speed))), atk: s.maxHp * bite * (60 + s.def) / 60 }; f.hp = f.d.hp; f.li = null; f.s = 'chase'; f.ag = 9; f.yaw = Math.atan2(C.pos.x - f.x, C.pos.z - f.z); return f; }
+const drop = f => { const i = C.foes.indexOf(f); if (i >= 0) C.foes.splice(i, 1); f.lb?.remove(); wipe(f.o); };
+const jump = f => { f.court = 1; C.puff(f.x, C.W.height(f.x, f.z) + .7, f.z); f.stun = .7 + Math.random() * .6; return f; };
+function startRaid() { const [x, z] = NIGHT; raid = { L: [], more: 0 }; const m = jump(foe('spylord', [x, z - 6], 1, 38, .068)); m.lord = 1; raid.L.push(m); for (const [a, b] of [[-4, 3], [4, 3], [-4, -3]]) raid.L.push(jump(foe('nightblade', [x + a, z + b], .8, 7, .036))); raid.L.push(jump(foe('nightbow', [x + 3, z - 8], .8, 6, .036))); C.Snd.sfx('rank'); C.banner('จับกุมขุนเทพโกศล', '“ตามข้ามาถึงนี่ได้ ก็อย่ากลับออกไปเลย”'); }
+export function fell(f) { f.re = 1e9; gone.push([f, 5]); if (!f.lord || !raid) return; const L = raid.L; raid = null; for (const e of L) if (!e.dead && e !== f) { C.puff(e.x, e.o.position.y + .8, e.z); e.dead = 1; e.re = 1e9; e.o.visible = false; gone.push([e, 0]); } C.after(1.6, () => { if (on('q52')) step1('q52', 'หัวหน้าไส้ศึก'); }); }
+function arrest() { const m = raid.L[0]; if (!on('q52') || C.dead) { for (const e of raid.L) if (!e.dead) { e.dead = 1; e.re = 1e9; gone.push([e, 0]); } raid = null; return; } if (!raid.more && m.hp < m.d.hp * .5) { raid.more = 1; C.banner('ยังมีอีก', 'คนชุดดำกระโดดลงจากหลังคาระเบียง'); C.Snd.sfx('dash'); for (const [a, b] of [[-3, 5], [3, 5]]) raid.L.push(jump(foe('nightblade', [NIGHT[0] + a, NIGHT[1] + b], .8, 6, .036))); } }
+// ---------- ประลอง ----------
+function startSpar() {
+  const [x, z] = RING(), r = new T.Mesh(new T.RingGeometry(R - .16, R, 96).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: '#ffd890', transparent: true, opacity: .55, depthWrite: false, side: T.DoubleSide })); r.position.set(x, C.W.height(x, z) + .1, z); C.scene.add(r); const crowd = [];
+  ['guard', 'villagerM', 'court', 'guard', 'crafter', 'lady', 'villagerF', 'guard', 'granny', 'stable'].forEach((k, i) => { if (JP()) k = FANS[i]; const a = (i < 5 ? -.72 + i * .36 : Math.PI - .72 + (i - 5) * .36), px = x + Math.sin(a) * (R + 1.5), pz = z + Math.cos(a) * (R + 1.5); if (C.W.solids.some(s => (s.r !== undefined ? Math.hypot(px - s.x, pz - s.z) < s.r + .4 : inside(s, px, pz)))) return; const o = human({ look: k, wep: k === 'guard' ? 'spear' : k === 'jgun' ? 'musket' : '', wt: 2, seed: .2 + i * .09 }); o.position.set(px, C.W.height(px, pz), pz); o.rotation.y = a + Math.PI; C.scene.add(o); crowd.push({ o, st: { t: i * 1.7, mv: 0, ph: 0, atk: -1, wep: k === 'guard' ? 'spear' : k === 'jgun' ? 'musket' : '' }, h: !/guard|jgun|jwoman$|jmerch/.test(k), ps: o.userData.pose }); });
+  spar = { r, crowd, foe: null, t: 0, out: 0, cheer: 0, ph: 'call' }; call();
+}
+function call() { const n = C.ps.quests[SQ()].c, [k, name, hits, bite] = LIST()[n], [x, z] = RING(); C.to(x, z + 4.5, [x, z]); C.guard(3.6); const f = foe(k, [x, z - 4.5], .1, hits, bite, name); f.x = f.hx = x; f.z = f.hz = z - 4.5; f.yaw = 0; f.o.position.set(x, C.W.height(x, f.z), f.z); f.o.rotation.y = 0; f.spar = 1; f.stun = 3.3; f.cd = 3.6; spar.foe = f; spar.ph = 'ready'; spar.t = 3.3; C.banner(`ยกที่ ${n + 1}`, name); C.Snd.sfx('rank'); }
+export const yields = () => { if (!spar || spar.ph === 'over') return false; const f = spar.foe; spar.ph = 'over'; spar.t = 2.4; spar.lose = 1; if (f) { f.s = 'home'; f.at = null; f.stun = 9; } C.guard(3); C.Snd.sfx('faint'); C.banner('ยอมแพ้', 'กรรมการยกธงห้าม พักหายใจแล้วกลับมาใหม่ได้'); return true; };
+export function won(f) { f.dead = 1; f.hp = 0; f.st.dead = 1; f.re = 1e9; if (!spar) return void gone.push([f, 0]); spar.foe = null; gone.push([f, 2.6]); spar.ph = 'over'; spar.t = 3.2; spar.cheer = 3; spar.lose = 0; C.guard(3); C.Snd.sfx('crit'); const s = S.stats(C.ps); C.ps.hp = Math.min(s.maxHp, C.ps.hp + s.maxHp * .4); C.banner('ชนะแล้ว', `${f.d.name}ลดอาวุธลงแล้วยกมือไหว้`); step1(SQ(), JP() ? 'นักดาบ' : 'คู่ประลอง'); }
+function endSpar() { if (!spar) return; wipe(spar.r); for (const c of spar.crowd) wipe(c.o); if (spar.foe) { spar.foe.dead = 1; spar.foe.re = 1e9; gone.push([spar.foe, 0]); } spar = null; }
+function ring(dt) {
+  const s = spar; s.t -= dt; if (!C.ps.quests[SQ()]) return endSpar(); s.cheer -= dt; for (const c of s.crowd) { c.st.t += dt; c.o.userData.pose = s.cheer > 0 && c.h ? { armR: [-2.75 + Math.sin(c.st.t * 9) * .18, 0, -.2], foreR: [-.35, 0, 0], armL: [-2.75 + Math.cos(c.st.t * 8) * .18, 0, .2], foreL: [-.35, 0, 0] } : c.ps; animate(c.o, c.st, dt); }
+  if (s.ph === 'ready' && s.t <= 0) { s.ph = 'fight'; C.Snd.sfx('quest'); C.banner('เริ่ม', ''); } const d = D(...RING()); if (s.ph === 'fight') { if (C.ps.mount) { C.setMount(null); C.log('ลานนี้ประลองด้วยเท้าเท่านั้น'); } if (d > R + .6) { if (!(s.out > 0)) C.log('กลับเข้าวงก่อนกรรมการนับถึงสาม'); s.out += dt; if (s.out > 3) { s.out = 0; yields(); } } else s.out = 0; }
+  if (s.ph === 'over' && s.t <= 0) { if (s.lose) { C.ps.hp = Math.max(C.ps.hp, S.stats(C.ps).maxHp * .5); endSpar(); C.hud(); } else if (S.ready(C.ps, Q(SQ()))) endSpar(); else call(); }
+}
+export function tick(dt) {
+  gone = gone.filter(g => { if ((g[1] -= dt) > 0) return true; if (g[0].o.visible) C.puff(g[0].x, g[0].o.position.y + .5, g[0].z); drop(g[0]); return false; }); if (!inPalace() && !JP()) return; const f = C.ps.quests.q50?.f || [], a = on('q50'), t = C.now, spin = (m, v) => { m.visible = !!v; if (v) { m.position.y = m.userData.y + Math.sin(t * 2.4) * .12; m.rotation.y = t * 1.6; } };
+  for (const c of clues) { const v = a && !f.includes(c.i); c.o.visible = v; spin(c.m, v); } if (marks.wait) { spin(marks.wait, on('q51') && !trk); spin(marks.raid, on('q52') && !raid); } spin(marks.ring, on(SQ()) && !spar);
+  if (trk) trail(dt); if (raid) arrest(); if (spar) ring(dt);
+}
+export const state = () => ({ trk, raid, spar });

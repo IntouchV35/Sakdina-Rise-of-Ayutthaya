@@ -1,0 +1,23 @@
+// เรนเดอร์ไอคอนของจากโมเดลในเกม กับภาพสิ่งปลูกสร้างสำหรับแผนที่
+import {g,b} from './t.mjs'; import fs from 'fs'; const E=s=>g.evaluate(s); fs.mkdirSync('/tmp/ui',{recursive:true});
+await E(`(async()=>{document.querySelector('#new').click();const T=G.T,H=await import('/src/humans.js'),A=await import('/src/actors.js'),r=G.r;
+const sc=new T.Scene();sc.environment=G.scene.environment;sc.environmentIntensity=1.25;const L=new T.DirectionalLight('#fff0d8',3.6);L.position.set(-3,6,5);sc.add(L);const L2=new T.DirectionalLight('#9fc4ff',1.3);L2.position.set(5,2,-4);sc.add(L2);sc.add(new T.HemisphereLight('#ffffff','#6a5a48',1.0));
+globalThis.snap=(o,el,az,N,roll=0,crop)=>{const p=new T.Group();p.add(o);sc.add(p);p.updateMatrixWorld(true);o.traverse(q=>{if(q.isSkinnedMesh)q.skeleton.update()});
+ const d=new T.Vector3(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el)),cam=new T.OrthographicCamera(-1,1,1,-1,.01,2000);const box=new T.Box3();
+ o.traverse(q=>{if(!q.isMesh||!q.visible)return;const P=q.geometry.attributes.position,I=q.geometry.index,gr=q.geometry.groups,v=new T.Vector3();const use=(i)=>{v.fromBufferAttribute(P,i);if(q.isSkinnedMesh)q.applyBoneTransform(i,v);v.applyMatrix4(q.matrixWorld);box.expandByPoint(v)};if(gr.length>1&&q.material[0].visible===false){for(let i=Math.max(0,gr[1].start);i<gr[1].start+gr[1].count;i++)use(I.getX(i))}else for(let i=0;i<P.count;i++)use(i)});
+ const c=box.getCenter(new T.Vector3());cam.position.copy(c).addScaledVector(d,500);cam.up.set(Math.sin(roll),Math.cos(roll),0);cam.lookAt(c);cam.updateMatrixWorld();
+ const vi=cam.matrixWorldInverse;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;const w=new T.Vector3();o.traverse(q=>{if(!q.isMesh||!q.visible)return;const P=q.geometry.attributes.position,I=q.geometry.index,gr=q.geometry.groups;const use=i=>{w.fromBufferAttribute(P,i);if(q.isSkinnedMesh)q.applyBoneTransform(i,w);w.applyMatrix4(q.matrixWorld).applyMatrix4(vi);x0=Math.min(x0,w.x);x1=Math.max(x1,w.x);y0=Math.min(y0,w.y);y1=Math.max(y1,w.y)};if(gr.length>1&&q.material[0].visible===false){for(let i=Math.max(0,gr[1].start);i<gr[1].start+gr[1].count;i++)use(I.getX(i))}else for(let i=0;i<P.count;i++)use(i)});
+ const S=Math.max(x1-x0,y1-y0)*.53,cx=(x0+x1)/2,cy=(y0+y1)/2;cam.left=cx-S;cam.right=cx+S;cam.bottom=cy-S;cam.top=cy+S;cam.updateProjectionMatrix();
+ const rt=new T.WebGLRenderTarget(N,N,{samples:4,colorSpace:T.SRGBColorSpace});const cc=r.getClearColor(new T.Color()),ca=r.getClearAlpha();r.setClearColor(0,0);r.setRenderTarget(rt);r.clear();const u=H.seeU?.value;if(H.seeU)H.seeU.value=0;r.render(sc,cam);if(H.seeU)H.seeU.value=u;const B=new Uint8Array(N*N*4);r.readRenderTargetPixels(rt,0,0,N,N,B);r.setRenderTarget(null);r.setClearColor(cc,ca);rt.dispose();sc.remove(p);
+ const cv=document.createElement('canvas');cv.width=cv.height=N;const im=new ImageData(N,N);for(let y=0;y<N;y++)im.data.set(B.subarray((N-1-y)*N*4,(N-y)*N*4),y*N*4);cv.getContext('2d').putImageData(im,0,0);return [cv.toDataURL(),S*2]};
+globalThis.HH=H;globalThis.AA=A;return 1})()`);
+const save=(n,d)=>fs.writeFileSync(`/tmp/ui/${n}.png`,Buffer.from(d.split(',')[1],'base64'));
+const only=process.argv[2]; const meta={};
+if(!only||only==='i'){
+ const SL=['head','torso','shoulder','arms','waist','legs','feet'];
+ for(const w of ['dual','spear','bow','musket','shaman'])for(let t=0;t<8;t++){const [d]=await E(`(()=>{const o=G.human&&AA.weapon('${w}',${t});o.rotation.y=${w==='bow'?1.57:w==='musket'?-1.2:w==='dual'?1.35:.3};return snap(o,.0,0,384,-.785)})()`);save(`i_${w}${t}`,d)}
+ for(let s=0;s<7;s++)for(let t=0;t<8;t++){const r=await E(`(()=>{const T=[null,null,null,null,null,null,null];T[${s}]=${t};if(!G.S)return 0;let o;try{o=AA.solo(${s},${t})}catch(e){return e.message}return o?snap(o,${s===0?.12:.1},${s===2||s===0?.45:s===3?.0:.35},384):0})()`);if(Array.isArray(r))save(`i_${SL[s]}${t}`,r[0]);else console.log(SL[s],t,r)}
+}
+if(!only||only==='m'){for(const n of ['house','hut','jhouse','jhall','jmansion','jshrine','jtorii','kprasat','kwihan','kchedi','prang','prangr','chedi','chedir','viharn','palace','prasat','sala','pavilion','stall0','kgate','kfort','bigjunk','pjunk','junk','vboat1','vboat2','boat1','tent','kingtent','karst1','karst2','tower','wgate','stable','banyan','topiary','p_chest']){const r=await E(`(()=>{const o=HH.arm('${n}');return o?snap(o,.62,.55,512):0})()`);if(r){save('m_'+n,r[0]);meta[n]=r[1]}else console.log('ไม่มี',n)}
+ for(const k of ['elephant','horse']){const r=await E(`snap(G.beast('${k}',{crew:false,bare:false}),.35,1.1,512)`);save('m_'+k,r[0]);meta[k]=r[1]}fs.writeFileSync('/tmp/ui/meta.json',JSON.stringify(meta))}
+await b.close();process.exit();
